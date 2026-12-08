@@ -1,4 +1,4 @@
-package id.ac.polinema.pbl;
+package PBLPBO;
 
 import java.util.function.Function;
 import java.util.function.Supplier;

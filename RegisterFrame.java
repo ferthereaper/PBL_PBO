@@ -1,7 +1,9 @@
-package id.ac.polinema.pbl;
+package PBLPBO;
 
 import java.awt.Color;
 import java.awt.Font;
+
+import java.sql.SQLException;
 
 import javax.swing.JButton;
 import javax.swing.JFrame;
@@ -23,7 +25,10 @@ public class RegisterFrame extends JFrame {
     private JLabel lblErrorPassword;
     private JLabel lblErrorKonfirmasi;
 
-    public RegisterFrame() {
+    private final LoginFrame induk;
+
+    public RegisterFrame(LoginFrame induk) {
+        this.induk = induk;
         setSize(400, 650);
         setTitle("Buat Akun Baru");
         setLocationRelativeTo(null);
@@ -140,22 +145,27 @@ public class RegisterFrame extends JFrame {
                 return;
             }
 
-            // Cek data yang sudah terdaftar
-            boolean ada = false;
+            try {
+                // Cek data yang sudah terdaftar di database
+                boolean ada = false;
 
-            if (DataAkun.cekUsername(username)) {
-                lblErrorUsername.setText("Username sudah digunakan!");
-                ada = true;
-            }
-            if (DataAkun.cekEmail(email)) {
-                lblErrorEmail.setText("Email sudah digunakan!");
-                ada = true;
-            }
-            if (ada) {
+                if (DataAkun.cekUsername(username)) {
+                    lblErrorUsername.setText("Username sudah digunakan!");
+                    ada = true;
+                }
+                if (DataAkun.cekEmail(email)) {
+                    lblErrorEmail.setText("Email sudah digunakan!");
+                    ada = true;
+                }
+                if (ada) {
+                    return;
+                }
+
+                DataAkun.tambahAkun(username, email, password);
+            } catch (SQLException ex) {
+                Database.tampilError(this, ex);
                 return;
             }
-
-            DataAkun.tambahAkun(username, email, password);
 
             JOptionPane.showMessageDialog(this,
                     "Pendaftaran berhasil! Silakan login.");
@@ -175,7 +185,9 @@ public class RegisterFrame extends JFrame {
         btnTamu.setBounds(40, 525, 300, 35);
 
         btnTamu.addActionListener(e -> {
-            JOptionPane.showMessageDialog(this, "Masuk sebagai Tamu");
+            Main.bukaPembeli(null);
+            if (induk != null) induk.dispose();
+            dispose();
         });
 
         add(btnTamu);

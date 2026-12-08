@@ -1,13 +1,22 @@
+package PBLPBO;
+
 import javax.swing.*;
 import javax.swing.event.DocumentEvent;
 import javax.swing.event.DocumentListener;
 import javax.swing.table.DefaultTableModel;
 import java.awt.*;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.Timestamp;
+import java.sql.Types;
 import java.text.NumberFormat;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -19,10 +28,12 @@ public class BrawijayaPembeli extends JFrame {
     //  MODEL DATA
     // =====================================================================
     static class Produk {
+        int id;
         String nama, kategori;
         int harga, stok;
 
-        Produk(String nama, String kategori, int harga, int stok) {
+        Produk(int id, String nama, String kategori, int harga, int stok) {
+            this.id = id;
             this.nama = nama;
             this.kategori = kategori;
             this.harga = harga;
@@ -31,11 +42,13 @@ public class BrawijayaPembeli extends JFrame {
     }
 
     static class Lapak {
+        int id;
         String nama, kategori;
         boolean buka = true;
         List<Produk> menu = new ArrayList<>();
 
-        Lapak(String nama, String kategori) {
+        Lapak(int id, String nama, String kategori) {
+            this.id = id;
             this.nama = nama;
             this.kategori = kategori;
         }
@@ -67,20 +80,17 @@ public class BrawijayaPembeli extends JFrame {
         }
     }
 
+    /** Dilempar saat stok di database tidak cukup ketika menyimpan pesanan. */
+    static class StokKurangException extends Exception {
+        StokKurangException(String pesan) {
+            super(pesan);
+        }
+    }
+
     static class Pesanan {
         String noPesanan, lapak, pemesan, waktu, status;
         int total;
         List<ItemPesanan> item = new ArrayList<>();
-    }
-
-    static class Akun {
-        String username, password, nama;
-
-        Akun(String username, String password, String nama) {
-            this.username = username;
-            this.password = password;
-            this.nama = nama;
-        }
     }
 
     // =====================================================================
@@ -90,11 +100,9 @@ public class BrawijayaPembeli extends JFrame {
             DateTimeFormatter.ofPattern("dd MMM yyyy HH:mm", Locale.forLanguageTag("id-ID"));
 
     private final List<Lapak> daftarLapak = new ArrayList<>();
-    private final List<Akun> daftarAkun = new ArrayList<>();
-    private final Map<String, List<Pesanan>> riwayatAkun = new HashMap<>();
 
-    private boolean guest = true;           // true = guest, false = login
-    private Akun akunAktif = null;
+    private final boolean guest;            // true = guest, false = login
+    private final Akun akunAktif;           // null jika guest
     private Lapak lapakAktif = null;
     private final List<ItemKeranjang> keranjang = new ArrayList<>();
     private List<Pesanan> riwayat = new ArrayList<>();
@@ -102,14 +110,8 @@ public class BrawijayaPembeli extends JFrame {
     // =====================================================================
     //  KOMPONEN UI
     // =====================================================================
-    private final CardLayout rootCards = new CardLayout();
-    private final JPanel root = new JPanel(rootCards);
     private final CardLayout pageCards = new CardLayout();
     private final JPanel pages = new JPanel(pageCards);
-
-    // login
-    private JTextField txtLoginUser;
-    private JPasswordField txtLoginPass;
 
     // header / navigasi
     private JLabel lblUser;
@@ -136,131 +138,214 @@ public class BrawijayaPembeli extends JFrame {
     private JTable tabelRiwayat;
     private JTextArea txtDetail;
 
-    public BrawijayaPembeli() {
+    /** akun == null berarti masuk sebagai tamu (guest). */
+    public BrawijayaPembeli(Akun akun) {
+        this.akunAktif = akun;
+        this.guest = (akun == null);
+
         setTitle("Brawijaya StreetFood - Pembeli");
         setSize(1000, 700);
         setLocationRelativeTo(null);
         setDefaultCloseOperation(EXIT_ON_CLOSE);
 
-        siapkanData();
-
-        root.add(buatHalamanLogin(), "login");
-        root.add(buatAplikasi(), "app");
-        add(root);
-        rootCards.show(root, "login");
+        add(buatAplikasi());
+        mulaiSesi();
     }
 
     // =====================================================================
-    //  DATA AWAL
+    //  DATABASE (JDBC - PostgreSQL, koneksi lewat class Database)
     // =====================================================================
-    private void siapkanData() {
-        daftarAkun.add(new Akun("budi", "password123", "Budi Santoso"));
-        daftarAkun.add(new Akun("sari", "password123", "Sari Wulandari"));
 
-        // Data lapak & menu diambil dari database b_order (tabel pedagang & menu)
-        Lapak bakso = new Lapak("BAKSO PAK DARMO", "Minuman");
-        bakso.menu.add(new Produk("Bakso Campur", "Makanan", 16000, 0));
-        bakso.menu.add(new Produk("Pentol halus", "Makanan", 3000, 0));
-        bakso.menu.add(new Produk("Pentol kasar", "Makanan", 3000, 0));
-        bakso.menu.add(new Produk("Goreng", "Makanan", 500, 0));
-        bakso.menu.add(new Produk("Tahu", "Makanan", 1000, 0));
-        bakso.menu.add(new Produk("Mie", "Makanan", 500, 0));
-        bakso.menu.add(new Produk("Siomay", "Makanan", 1000, 0));
-
-        Lapak caiyo = new Lapak("CAIYO", "Camilan");
-        caiyo.menu.add(new Produk("Donat", "Camilan", 5000, 0));
-        caiyo.menu.add(new Produk("Cireng lumer", "Camilan", 13000, 0));
-        caiyo.menu.add(new Produk("Taiwan crispy chicken", "Camilan", 15000, 0));
-        caiyo.menu.add(new Produk("Crispy chicken roll", "Camilan", 18000, 0));
-        caiyo.menu.add(new Produk("Tahu walik", "Camilan", 14000, 0));
-        caiyo.menu.add(new Produk("Cireng isi", "Camilan", 10000, 0));
-        caiyo.menu.add(new Produk("Cireng banjur", "Camilan", 13000, 2));
-
-        Lapak dumcha = new Lapak("DUM CHA", "Minuman");
-        dumcha.menu.add(new Produk("Original Thai Tea", "Minuman", 13000, 1));
-        dumcha.menu.add(new Produk("Green Thai Tea", "Minuman", 13000, 1));
-        dumcha.menu.add(new Produk("Choco Thai Tea", "Minuman", 13000, 1));
-        dumcha.menu.add(new Produk("Red Velvet Thai Tea", "Minuman", 13000, 1));
-        dumcha.menu.add(new Produk("Black Tea", "Minuman", 8000, 2));
-        dumcha.menu.add(new Produk("Green Tea", "Minuman", 8000, 1));
-        dumcha.menu.add(new Produk("Black Coffee", "Minuman", 15000, 0));
-        dumcha.menu.add(new Produk("Coffee Milk", "Minuman", 15000, 1));
-        dumcha.menu.add(new Produk("Matcha Latte", "Minuman", 15000, 1));
-        dumcha.menu.add(new Produk("Dum Milo", "Minuman", 13000, 1));
-
-        Lapak gluck = new Lapak("GLUCK", "Minuman");
-        gluck.menu.add(new Produk("Susu Murni", "Minuman", 10000, 0));
-        gluck.menu.add(new Produk("Susu Coklat", "Minuman", 10000, 0));
-        gluck.menu.add(new Produk("Susu Melon", "Minuman", 10000, 0));
-        gluck.menu.add(new Produk("Susu Strawberry", "Minuman", 10000, 0));
-        gluck.menu.add(new Produk("Kentang Curly", "Camilan", 12000, 0));
-        gluck.menu.add(new Produk("Roti Bakar", "Camilan", 15000, 0));
-
-        daftarLapak.add(bakso);
-        daftarLapak.add(caiyo);
-        daftarLapak.add(dumcha);
-        daftarLapak.add(gluck);
-    }
-
-    // =====================================================================
-    //  HALAMAN LOGIN (pilih Guest atau Login)
-    // =====================================================================
-    private JPanel buatHalamanLogin() {
-        JPanel outer = new JPanel(new GridBagLayout());
-
-        JPanel box = new JPanel(new GridLayout(0, 1, 5, 5));
-        box.setBorder(BorderFactory.createCompoundBorder(
-                BorderFactory.createTitledBorder("Masuk Pembeli"),
-                BorderFactory.createEmptyBorder(10, 15, 15, 15)));
-        box.setPreferredSize(new Dimension(340, 340));
-
-        JLabel logo = bold("BRAWIJAYA StreetFood", 18f);
-        logo.setHorizontalAlignment(SwingConstants.CENTER);
-        JLabel sub = new JLabel("Pilih cara masuk untuk mulai memesan.", SwingConstants.CENTER);
-
-        txtLoginUser = new JTextField();
-        txtLoginPass = new JPasswordField();
-        JButton btnMasuk = new JButton("Masuk");
-        JButton btnGuest = new JButton("Lanjut sebagai Guest");
-        JLabel info = new JLabel("Akun contoh: budi / password123", SwingConstants.CENTER);
-
-        box.add(logo);
-        box.add(sub);
-        box.add(new JLabel("Username"));
-        box.add(txtLoginUser);
-        box.add(new JLabel("Password"));
-        box.add(txtLoginPass);
-        box.add(btnMasuk);
-        box.add(btnGuest);
-        box.add(info);
-
-        btnMasuk.addActionListener(e -> prosesLogin());
-        txtLoginPass.addActionListener(e -> prosesLogin());
-        btnGuest.addActionListener(e -> masuk(true, null));
-
-        outer.add(box);
-        return outer;
-    }
-
-    private void prosesLogin() {
-        String u = txtLoginUser.getText().trim();
-        String pw = new String(txtLoginPass.getPassword());
-        if (u.isEmpty() || pw.isEmpty()) {
-            pesan("Username dan password harus diisi!");
-            return;
+    // Daftar lapak dari tabel pedagang
+    private void muatLapakDariDb() {
+        daftarLapak.clear();
+        String sql = "SELECT id_pedagang, nama_tenant, kategori_lapak, status_toko::text AS status_toko "
+                   + "FROM pedagang ORDER BY nama_tenant";
+        try (Connection c = Database.conn();
+             PreparedStatement ps = c.prepareStatement(sql);
+             ResultSet rs = ps.executeQuery()) {
+            while (rs.next()) {
+                Lapak l = new Lapak(rs.getInt("id_pedagang"), rs.getString("nama_tenant"),
+                        rs.getString("kategori_lapak"));
+                l.buka = "buka".equalsIgnoreCase(rs.getString("status_toko"));
+                daftarLapak.add(l);
+            }
+        } catch (SQLException ex) {
+            Database.tampilError(this, ex);
         }
-        for (Akun a : daftarAkun) {
-            if (a.username.equalsIgnoreCase(u) && a.password.equals(pw)) {
-                masuk(false, a);
-                return;
+    }
+
+    // Menu 1 lapak dari tabel menu (stok selalu terbaru)
+    private void muatMenuDariDb(Lapak l) {
+        l.menu.clear();
+        String sql = "SELECT id_menu, nama_menu, kategori, harga, stok FROM menu "
+                   + "WHERE id_pedagang = ? ORDER BY nama_menu";
+        try (Connection c = Database.conn(); PreparedStatement ps = c.prepareStatement(sql)) {
+            ps.setInt(1, l.id);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    l.menu.add(new Produk(rs.getInt("id_menu"), rs.getString("nama_menu"),
+                            rs.getString("kategori"), rs.getBigDecimal("harga").intValue(),
+                            rs.getInt("stok")));
+                }
+            }
+        } catch (SQLException ex) {
+            Database.tampilError(this, ex);
+        }
+    }
+
+    // Riwayat pesanan akun yang login (pesanan + item-itemnya)
+    private void muatRiwayatDariDb() {
+        riwayat = new ArrayList<>();
+        if (akunAktif == null) return;
+
+        Map<Integer, Pesanan> peta = new HashMap<>();
+        String sqlPesanan = "SELECT o.id_pesanan, o.kode_pesanan, p.nama_tenant, o.nama_pemesan, "
+                          + "o.tgl_pesanan, o.total_harga, o.status_pesanan::text AS status "
+                          + "FROM pesanan o JOIN pedagang p ON p.id_pedagang = o.id_pedagang "
+                          + "WHERE o.id_pengguna = ? ORDER BY o.tgl_pesanan DESC";
+        String sqlItem = "SELECT i.id_pesanan, i.nama_menu, i.jumlah, i.harga_satuan, i.catatan "
+                       + "FROM item_pesanan i JOIN pesanan o ON o.id_pesanan = i.id_pesanan "
+                       + "WHERE o.id_pengguna = ? ORDER BY i.id_item_pesanan";
+        try (Connection c = Database.conn()) {
+            try (PreparedStatement ps = c.prepareStatement(sqlPesanan)) {
+                ps.setInt(1, akunAktif.id);
+                try (ResultSet rs = ps.executeQuery()) {
+                    while (rs.next()) {
+                        Pesanan p = new Pesanan();
+                        p.noPesanan = rs.getString("kode_pesanan");
+                        p.lapak = rs.getString("nama_tenant");
+                        p.pemesan = rs.getString("nama_pemesan");
+                        p.waktu = rs.getTimestamp("tgl_pesanan").toLocalDateTime().format(FMT);
+                        p.total = rs.getBigDecimal("total_harga").intValue();
+                        p.status = labelStatus(rs.getString("status"));
+                        riwayat.add(p);
+                        peta.put(rs.getInt("id_pesanan"), p);
+                    }
+                }
+            }
+            try (PreparedStatement ps = c.prepareStatement(sqlItem)) {
+                ps.setInt(1, akunAktif.id);
+                try (ResultSet rs = ps.executeQuery()) {
+                    while (rs.next()) {
+                        Pesanan p = peta.get(rs.getInt("id_pesanan"));
+                        if (p == null) continue;
+                        p.item.add(new ItemPesanan(rs.getString("nama_menu"), rs.getInt("jumlah"),
+                                rs.getBigDecimal("harga_satuan").intValue(), rs.getString("catatan")));
+                    }
+                }
+            }
+        } catch (SQLException ex) {
+            Database.tampilError(this, ex);
+        }
+    }
+
+    private static String labelStatus(String s) {
+        if (s == null || s.isEmpty()) return "-";
+        return Character.toUpperCase(s.charAt(0)) + s.substring(1);
+    }
+
+    // Simpan pesanan + item + pembayaran QRIS (lunas) dan kurangi stok, dalam 1 transaksi.
+    // Mengembalikan kode pesanan yang benar-benar tersimpan.
+    private String simpanPesananDb(String kode, Timestamp dibuat, String pemesan, Lapak lapak, int total)
+            throws SQLException, StokKurangException {
+        for (int percobaan = 0; ; percobaan++) {
+            try {
+                simpanSekali(kode, dibuat, pemesan, lapak, total);
+                return kode;
+            } catch (SQLException ex) {
+                // kode_pesanan bentrok (sangat jarang) -> buat kode baru lalu coba lagi
+                if (percobaan < 2 && "23505".equals(ex.getSQLState())) {
+                    kode = buatNoPesanan();
+                    continue;
+                }
+                throw ex;
             }
         }
-        pesan("Username atau password salah!");
     }
 
-    private void masuk(boolean modeGuest, Akun a) {
-        guest = modeGuest;
-        akunAktif = a;
+    private void simpanSekali(String kode, Timestamp dibuat, String pemesan, Lapak lapak, int total)
+            throws SQLException, StokKurangException {
+        try (Connection c = Database.conn()) {
+            c.setAutoCommit(false);
+            try {
+                // 1. kurangi stok (gagal jika stok di database sudah tidak cukup)
+                for (ItemKeranjang it : keranjang) {
+                    try (PreparedStatement ps = c.prepareStatement(
+                            "UPDATE menu SET stok = stok - ? "
+                          + "WHERE id_menu = ? AND id_pedagang = ? AND stok >= ?")) {
+                        ps.setInt(1, it.jumlah);
+                        ps.setInt(2, it.produk.id);
+                        ps.setInt(3, lapak.id);
+                        ps.setInt(4, it.jumlah);
+                        if (ps.executeUpdate() == 0) {
+                            throw new StokKurangException("Stok " + it.produk.nama + " tidak mencukupi.");
+                        }
+                    }
+                }
+
+                // 2. pesanan
+                int idPesanan;
+                try (PreparedStatement ps = c.prepareStatement(
+                        "INSERT INTO pesanan(kode_pesanan, id_pengguna, nama_pemesan, id_pedagang, "
+                      + "tgl_pesanan, total_harga, status_pesanan) "
+                      + "VALUES (?, ?, ?, ?, ?, ?, 'menunggu') RETURNING id_pesanan")) {
+                    ps.setString(1, kode);
+                    if (akunAktif == null) ps.setNull(2, Types.INTEGER);
+                    else ps.setInt(2, akunAktif.id);
+                    ps.setString(3, pemesan);
+                    ps.setInt(4, lapak.id);
+                    ps.setTimestamp(5, dibuat);
+                    ps.setInt(6, total);
+                    try (ResultSet rs = ps.executeQuery()) {
+                        rs.next();
+                        idPesanan = rs.getInt(1);
+                    }
+                }
+
+                // 3. item pesanan
+                for (ItemKeranjang it : keranjang) {
+                    try (PreparedStatement ps = c.prepareStatement(
+                            "INSERT INTO item_pesanan(id_pesanan, id_menu, id_pedagang, nama_menu, "
+                          + "jumlah, harga_satuan, subtotal_item, catatan) VALUES (?,?,?,?,?,?,?,?)")) {
+                        ps.setInt(1, idPesanan);
+                        ps.setInt(2, it.produk.id);
+                        ps.setInt(3, lapak.id);
+                        ps.setString(4, it.produk.nama);
+                        ps.setInt(5, it.jumlah);
+                        ps.setInt(6, it.produk.harga);
+                        ps.setInt(7, it.jumlah * it.produk.harga);
+                        String cat = it.catatan == null ? "" : it.catatan.trim();
+                        if (cat.isEmpty()) ps.setNull(8, Types.VARCHAR);
+                        else ps.setString(8, cat);
+                        ps.executeUpdate();
+                    }
+                }
+
+                // 4. pembayaran QRIS (simulasi: langsung lunas)
+                try (PreparedStatement ps = c.prepareStatement(
+                        "INSERT INTO pembayaran(id_pesanan, metode_pembayaran, jumlah_bayar, "
+                      + "status_pembayaran, dibuat_pada, kedaluwarsa_pada, tgl_pembayaran) "
+                      + "VALUES (?, 'qris', ?, 'lunas', ?, ?, now())")) {
+                    ps.setInt(1, idPesanan);
+                    ps.setInt(2, total);
+                    ps.setTimestamp(3, dibuat);
+                    ps.setTimestamp(4, new Timestamp(dibuat.getTime() + 5 * 60 * 1000L));
+                    ps.executeUpdate();
+                }
+
+                c.commit();
+            } catch (SQLException | StokKurangException ex) {
+                c.rollback();
+                throw ex;
+            }
+        }
+    }
+
+    // =====================================================================
+    //  SESI (guest / akun login)
+    // =====================================================================
+    private void mulaiSesi() {
         lapakAktif = null;
         keranjang.clear();
 
@@ -272,24 +357,22 @@ public class BrawijayaPembeli extends JFrame {
             lblInfoPemesan.setText("Nama pemesan (wajib diisi untuk guest)");
             lblInfoRiwayat.setText("Riwayat guest hanya tersimpan selama aplikasi dibuka.");
         } else {
-            riwayat = riwayatAkun.computeIfAbsent(a.username, k -> new ArrayList<>());
-            txtNamaPemesan.setText(a.nama);
+            txtNamaPemesan.setText(akunAktif.username);
             txtNamaPemesan.setEditable(false);
-            lblUser.setText("Login: " + a.nama);
+            lblUser.setText("Login: " + akunAktif.username);
             lblInfoPemesan.setText("Nama pemesan (dari akun login)");
-            lblInfoRiwayat.setText("Riwayat pesanan akun " + a.username + ".");
+            lblInfoRiwayat.setText("Riwayat pesanan akun " + akunAktif.username + " (dari database).");
+            muatRiwayatDariDb();
         }
 
-        txtLoginUser.setText("");
-        txtLoginPass.setText("");
         txtCariLapak.setText("");
         navMenu.setEnabled(false);
 
+        muatLapakDariDb();
         isiDaftarLapak();
         refreshKeranjang();
         isiRiwayat();
         tampilkan("daftar");
-        rootCards.show(root, "app");
     }
 
     private void keluar() {
@@ -298,7 +381,8 @@ public class BrawijayaPembeli extends JFrame {
                 "Keluar", JOptionPane.YES_NO_OPTION);
         if (ok == JOptionPane.YES_OPTION) {
             keranjang.clear();
-            rootCards.show(root, "login");
+            Main.bukaLogin();
+            dispose();
         }
     }
 
@@ -326,12 +410,22 @@ public class BrawijayaPembeli extends JFrame {
         navKeranjang = new JButton("Keranjang");
         navRiwayat = new JButton("Riwayat");
         navMenu.setEnabled(false);
-        navDaftar.addActionListener(e -> tampilkan("daftar"));
+        navDaftar.addActionListener(e -> {
+            muatLapakDariDb();
+            isiDaftarLapak();
+            tampilkan("daftar");
+        });
         navMenu.addActionListener(e -> {
             if (lapakAktif != null) tampilkan("menu");
         });
         navKeranjang.addActionListener(e -> tampilkan("keranjang"));
-        navRiwayat.addActionListener(e -> tampilkan("riwayat"));
+        navRiwayat.addActionListener(e -> {
+            if (!guest) {
+                muatRiwayatDariDb();
+                isiRiwayat();
+            }
+            tampilkan("riwayat");
+        });
         nav.add(navDaftar);
         nav.add(navMenu);
         nav.add(navKeranjang);
@@ -434,7 +528,7 @@ public class BrawijayaPembeli extends JFrame {
     }
 
     private void pilihLapak(Lapak l) {
-        if (!keranjang.isEmpty() && lapakAktif != l) {
+        if (!keranjang.isEmpty() && lapakAktif != null && lapakAktif.id != l.id) {
             int ok = JOptionPane.showConfirmDialog(this,
                     "Keranjang berisi pesanan dari " + lapakAktif.nama + ".\n"
                     + "Kosongkan keranjang dan pindah ke " + l.nama + "?",
@@ -442,7 +536,9 @@ public class BrawijayaPembeli extends JFrame {
             if (ok != JOptionPane.YES_OPTION) return;
             keranjang.clear();
         }
+        muatMenuDariDb(l);
         lapakAktif = l;
+        sinkronkanKeranjang();
         lblNamaLapak.setText(l.nama);
         txtCariMenu.setText("");
         navMenu.setEnabled(true);
@@ -737,6 +833,7 @@ public class BrawijayaPembeli extends JFrame {
     private void bukaPembayaran(String pemesan) {
         final int total = totalKeranjang();
         final String no = buatNoPesanan();
+        final Timestamp dibuat = new Timestamp(System.currentTimeMillis());
         final String waktu = LocalDateTime.now().format(FMT);
         final Lapak lapak = lapakAktif;
 
@@ -836,34 +933,57 @@ public class BrawijayaPembeli extends JFrame {
         timer[0].stop();
 
         if (hasil[0] == 1) {
-            selesaikanPesanan(no, waktu, pemesan, lapak, total);
+            selesaikanPesanan(no, dibuat, waktu, pemesan, lapak, total);
         } else if (hasil[0] == 2) {
             pesan("Waktu pembayaran habis. Pembayaran dibatalkan, keranjang tetap tersimpan.");
         }
     }
 
-    // Setelah pembayaran sukses -> pesanan masuk Riwayat
-    private void selesaikanPesanan(String no, String waktu, String pemesan, Lapak lapak, int total) {
-        Pesanan ps = new Pesanan();
-        ps.noPesanan = no;
-        ps.lapak = lapak.nama;
-        ps.pemesan = pemesan;
-        ps.waktu = waktu;
-        ps.total = total;
-        ps.status = "Selesai";
-
-        for (ItemKeranjang it : keranjang) {
-            ps.item.add(new ItemPesanan(it.produk.nama, it.jumlah, it.produk.harga, it.catatan));
-            it.produk.stok -= it.jumlah; // stok berkurang
+    // Setelah pembayaran sukses -> simpan ke database, pesanan masuk Riwayat
+    private void selesaikanPesanan(String kodeAwal, Timestamp dibuat, String waktu, String pemesan,
+                                   Lapak lapak, int total) {
+        String no;
+        try {
+            no = simpanPesananDb(kodeAwal, dibuat, pemesan, lapak, total);
+        } catch (StokKurangException ex) {
+            pesan(ex.getMessage() + "\nPesanan tidak disimpan. Silakan sesuaikan keranjang.");
+            muatMenuDariDb(lapak);
+            sinkronkanKeranjang();
+            refreshKeranjang();
+            isiMenu();
+            return;
+        } catch (SQLException ex) {
+            Database.tampilError(this, ex);
+            return;
         }
-        riwayat.add(0, ps);
+
+        // stok lokal ikut berkurang
+        for (ItemKeranjang it : keranjang) {
+            it.produk.stok -= it.jumlah;
+        }
+
+        if (guest) {
+            Pesanan ps = new Pesanan();
+            ps.noPesanan = no;
+            ps.lapak = lapak.nama;
+            ps.pemesan = pemesan;
+            ps.waktu = waktu;
+            ps.total = total;
+            ps.status = "Menunggu";
+            for (ItemKeranjang it : keranjang) {
+                ps.item.add(new ItemPesanan(it.produk.nama, it.jumlah, it.produk.harga, it.catatan));
+            }
+            riwayat.add(0, ps);
+        } else {
+            muatRiwayatDariDb();
+        }
         keranjang.clear();
 
         refreshKeranjang();
         isiMenu();
         isiRiwayat();
         tampilkan("riwayat");
-        pesan("Pembayaran berhasil! Pesanan " + no + " sudah masuk ke Riwayat.");
+        pesan("Pembayaran berhasil! Pesanan " + no + " sudah tersimpan dan masuk ke Riwayat.");
     }
 
     // =====================================================================
@@ -942,9 +1062,37 @@ public class BrawijayaPembeli extends JFrame {
     // =====================================================================
     private ItemKeranjang cariItem(Produk pr) {
         for (ItemKeranjang it : keranjang) {
-            if (it.produk == pr) return it;
+            if (it.produk.id == pr.id) return it;
         }
         return null;
+    }
+
+    // Setelah menu dimuat ulang dari database: samakan isi keranjang dengan stok terbaru
+    private void sinkronkanKeranjang() {
+        boolean berubah = false;
+        Iterator<ItemKeranjang> iter = keranjang.iterator();
+        while (iter.hasNext()) {
+            ItemKeranjang it = iter.next();
+            Produk baru = null;
+            if (lapakAktif != null) {
+                for (Produk p : lapakAktif.menu) {
+                    if (p.id == it.produk.id) baru = p;
+                }
+            }
+            if (baru == null || baru.stok <= 0) {
+                iter.remove();
+                berubah = true;
+                continue;
+            }
+            it.produk = baru;
+            if (it.jumlah > baru.stok) {
+                it.jumlah = baru.stok;
+                berubah = true;
+            }
+        }
+        if (berubah) {
+            pesan("Sebagian isi keranjang disesuaikan dengan stok terbaru.");
+        }
     }
 
     private int jumlahDiKeranjang(Produk pr) {
@@ -1014,9 +1162,5 @@ public class BrawijayaPembeli extends JFrame {
 
     private void pesan(String isi) {
         JOptionPane.showMessageDialog(this, isi);
-    }
-
-    public static void main(String[] args) {
-        SwingUtilities.invokeLater(() -> new BrawijayaPembeli().setVisible(true));
     }
 }

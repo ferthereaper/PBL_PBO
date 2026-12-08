@@ -1,4 +1,4 @@
-package id.ac.polinema;
+package PBLPBO;
 
 import java.awt.Color;
 import java.awt.Font;
@@ -218,7 +218,7 @@ public class MenuForm {
             try (var c = Db.conn();
                  var ps = c.prepareStatement(
                      "SELECT id_pedagang, nama_menu, kategori, harga, stok, gambar, gambar_mime "
-                     + "FROM menu WHERE id_menu=?")) {
+                     + "FROM menu WHERE id_menu=?" + hanyaLapakSaya())) {
                 ps.setInt(1, id);
                 try (var rs = ps.executeQuery()) {
                     if (!rs.next()) {
@@ -253,7 +253,7 @@ public class MenuForm {
             if (in == null) return;
             String sql = "UPDATE menu SET id_pedagang=?, nama_menu=?, kategori=?, harga=?, stok=?"
                 + (gambarBerubah ? ", gambar=?, gambar_mime=?" : "")
-                + " WHERE id_menu=?";
+                + " WHERE id_menu=?" + hanyaLapakSaya();
             try (var c = Db.conn();
                  var ps = c.prepareStatement(sql)) {
                 int i = 1;
@@ -287,7 +287,7 @@ public class MenuForm {
             if (pilihan != JOptionPane.YES_OPTION) return;
 
             try (var c = Db.conn();
-                 var ps = c.prepareStatement("DELETE FROM menu WHERE id_menu=?")) {
+                 var ps = c.prepareStatement("DELETE FROM menu WHERE id_menu=?" + hanyaLapakSaya())) {
                 ps.setInt(1, idDipilih);
                 ps.executeUpdate();
                 loadData();
@@ -309,7 +309,9 @@ public class MenuForm {
         resetForm();
         frame.setVisible(true);
 
-        frame.setTitle("Brawijaya Street Food - Kelola Menu  [" + Db.namaDb() + "]");
+        frame.setTitle("Brawijaya Street Food - Kelola Menu  ["
+            + (Sesi.sudahMasuk() ? Sesi.namaLapak() : Db.namaDb()) + "]");
+        cmbLapak.setEnabled(!Sesi.sudahMasuk()); // penjual hanya mengelola lapaknya sendiri
         if (cmbLapak.getItemCount() == 0 && !gagalKoneksi) {
             JOptionPane.showMessageDialog(frame,
                 "Tabel pedagang kosong di database ini.\n\n"
@@ -534,6 +536,11 @@ public class MenuForm {
         frame.add(l);
     }
 
+    /** Jika sudah login sebagai penjual, semua perintah menu dibatasi ke lapaknya sendiri. */
+    private String hanyaLapakSaya() {
+        return Sesi.sudahMasuk() ? " AND id_pedagang = " + Sesi.idPedagang() : "";
+    }
+
     private void pilihLapak(int idPedagang) {
         for (int i = 0; i < cmbLapak.getItemCount(); i++) {
             if (cmbLapak.getItemAt(i).id == idPedagang) {
@@ -589,7 +596,9 @@ public class MenuForm {
     private void loadLapak() {
         cmbLapak.removeAllItems();
         try (var c = Db.conn();
-             var ps = c.prepareStatement("SELECT id_pedagang, nama_tenant FROM pedagang ORDER BY nama_tenant");
+             var ps = c.prepareStatement("SELECT id_pedagang, nama_tenant FROM pedagang "
+                 + (Sesi.sudahMasuk() ? "WHERE id_pedagang = " + Sesi.idPedagang() + " " : "")
+                 + "ORDER BY nama_tenant");
              var rs = ps.executeQuery()) {
             while (rs.next()) {
                 cmbLapak.addItem(new Lapak(rs.getInt("id_pedagang"), rs.getString("nama_tenant")));
@@ -610,6 +619,7 @@ public class MenuForm {
                  "SELECT m.id_menu, m.nama_menu, m.kategori, p.nama_tenant, m.harga, m.stok, "
                  + "(m.gambar IS NOT NULL) AS ada_foto "
                  + "FROM menu m JOIN pedagang p ON p.id_pedagang = m.id_pedagang "
+                 + (Sesi.sudahMasuk() ? "WHERE m.id_pedagang = " + Sesi.idPedagang() + " " : "")
                  + "ORDER BY m.nama_menu");
              var rs = ps.executeQuery()) {
             while (rs.next()) {

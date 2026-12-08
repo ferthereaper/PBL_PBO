@@ -1,4 +1,4 @@
-package id.ac.polinema.pbl;
+package PBLPBO;
 
 import java.awt.Color;
 import java.awt.Font;
@@ -78,11 +78,6 @@ public class LoginFrame extends JFrame {
                 teks -> Validator.username(teks),
                 txtUsername);
 
-        Validator.pasangLive(lblErrorPassword,
-                () -> new String(txtPassword.getPassword()),
-                teks -> Validator.password(teks),
-                txtPassword);
-
         // Checkbox untuk menampilkan password
         JCheckBox chkLihat = new JCheckBox("Tampilkan password");
         chkLihat.setBounds(40, 260, 300, 20);
@@ -116,6 +111,7 @@ public class LoginFrame extends JFrame {
         btnMasuk.setActionCommand("LOGIN");
         btnMasuk.addActionListener(action);
         add(btnMasuk);
+        getRootPane().setDefaultButton(btnMasuk);
 
         JLabel lblAtau = new JLabel("atau", SwingConstants.CENTER);
         lblAtau.setBounds(40, 390, 300, 20);

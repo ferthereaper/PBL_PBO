@@ -1,4 +1,4 @@
-package id.ac.polinema;
+package PBLPBO;
 
 import java.sql.Connection;
 import java.sql.PreparedStatement;
@@ -9,8 +9,6 @@ import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
-import java.util.Map;
-import java.util.Set;
 import javax.swing.BorderFactory;
 import javax.swing.JButton;
 import javax.swing.JComboBox;
@@ -28,12 +26,8 @@ import javax.swing.table.DefaultTableModel;
  * jadi tidak ada pilihan/kolom lapak. Nilai enum status dibaca dari database.
  */
 public class PesananForm {
-    /** Urutan alur status. Pembatalan ditangani tombol Batalkan. */
-    private static final Map<String, List<String>> BERIKUTNYA = Map.of(
-        "menunggu", List.of("diproses"),
-        "diproses", List.of("siap"),
-        "siap", List.of("selesai"));
-    private static final Set<String> BISA_DIBATALKAN = Set.of("menunggu", "diproses", "siap");
+    /** Urutan status sesuai enum status_pesanan di database (diisi di muatDaftarStatus). */
+    private final List<String> urutanStatus = new ArrayList<>();
 
     private JFrame frame;
     private JComboBox<String> cmbStatus, cmbStatusBaru;
@@ -167,7 +161,11 @@ public class PesananForm {
              ResultSet rs = ps.executeQuery()) {
             cmbStatus.removeAllItems();
             cmbStatus.addItem("Semua");
-            while (rs.next()) cmbStatus.addItem(rs.getString(1));
+            urutanStatus.clear();
+            while (rs.next()) {
+                cmbStatus.addItem(rs.getString(1));
+                urutanStatus.add(rs.getString(1));
+            }
         } catch (SQLException ex) {
             tampilError(ex);
         } finally {
@@ -300,11 +298,25 @@ public class PesananForm {
     private void aturTombolStatus() {
         cmbStatusBaru.removeAllItems();
         lblStatusSekarang.setText("Status sekarang: " + terpilih.status);
-        List<String> berikut = BERIKUTNYA.getOrDefault(terpilih.status, List.of());
+        List<String> berikut = berikutnya(terpilih.status);
         for (String s : berikut) cmbStatusBaru.addItem(s);
         btnUbah.setEnabled(!berikut.isEmpty());
         cmbStatusBaru.setEnabled(!berikut.isEmpty());
-        btnBatalkan.setEnabled(BISA_DIBATALKAN.contains(terpilih.status));
+        btnBatalkan.setEnabled(!"selesai".equals(terpilih.status) && !"dibatalkan".equals(terpilih.status));
+    }
+
+    /**
+     * Status berikutnya = status sesudahnya pada urutan enum di database (tanpa 'dibatalkan').
+     * Jadi otomatis cocok dengan skema: menunggu > diproses > selesai, atau jika enum punya 'siap',
+     * menunggu > diproses > siap > selesai.
+     */
+    private List<String> berikutnya(String status) {
+        if ("selesai".equals(status) || "dibatalkan".equals(status)) return List.of();
+        List<String> alur = new ArrayList<>(urutanStatus);
+        if (alur.isEmpty()) alur = new ArrayList<>(List.of("menunggu", "diproses", "selesai"));
+        alur.remove("dibatalkan");
+        int i = alur.indexOf(status);
+        return (i < 0 || i + 1 >= alur.size()) ? List.of() : List.of(alur.get(i + 1));
     }
 
     private void kosongkanDetail() {

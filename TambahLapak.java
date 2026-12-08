@@ -1,3 +1,5 @@
+package PBLPBO;
+
 import javax.swing.*;
 import javax.swing.event.DocumentEvent;
 import javax.swing.event.DocumentListener;
@@ -13,17 +15,7 @@ import java.awt.*;
 import java.sql.*;
 import java.util.regex.Pattern;
 
-// Catatan: butuh library jBCrypt (org.mindrot.jbcrypt.BCrypt) dan driver PostgreSQL di classpath
-import org.mindrot.jbcrypt.BCrypt;
-
 public class TambahLapak {
-
-    // ===== Pengaturan koneksi database (SESUAIKAN SENDIRI) =====
-    // ===== Pengaturan koneksi database SUPABASE =====
-    // ===== Pengaturan koneksi database SUPABASE (POOLER) =====
-    private static final String URL  = "jdbc:postgresql://aws-0-ap-southeast-2.pooler.supabase.com:5432/postgres?sslmode=require";
-    private static final String USER = "postgres.vmxljrfceuyeyogmfqzs";
-    private static final String PASS = "Museumbrawijaya5"; 
 
     private static final Color WARNA_KETERANGAN = new Color(90, 90, 90);
     static final String[] KATEGORI = {"Pilih kategori", "Minuman", "Camilan", "Makanan"};
@@ -58,13 +50,13 @@ public class TambahLapak {
     // =====================================================================
     //  DATABASE (JDBC - POSTGRESQL)
     // =====================================================================
+    // Koneksi & hash password dipusatkan di class Database (pengaturan sama seperti sebelumnya)
     private static Connection conn() throws SQLException {
-        return DriverManager.getConnection(URL, USER, PASS);
+        return Database.conn();
     }
 
     static String hash(String pass) {
-        String h = BCrypt.hashpw(pass, BCrypt.gensalt(10));
-        return "$2y$" + h.substring(4); // prefix $2y$ agar sama dengan PHP
+        return Database.hash(pass);
     }
 
     // READ: isi tabel GUI dari PostgreSQL (pedagang JOIN pengguna)
@@ -296,6 +288,31 @@ public class TambahLapak {
             return false;
         }
 
+        // Aturan sama dengan LoginFrame/RegisterFrame agar akun penjual bisa login
+        String errUser = Validator.username(user);
+        if (!errUser.isEmpty()) {
+            JOptionPane.showMessageDialog(frame, "Username: " + errUser,
+                    "Peringatan", JOptionPane.WARNING_MESSAGE);
+            txtUsername.requestFocusInWindow();
+            return false;
+        }
+        String errMail = Validator.email(email);
+        if (!errMail.isEmpty()) {
+            JOptionPane.showMessageDialog(frame, "Email: " + errMail,
+                    "Peringatan", JOptionPane.WARNING_MESSAGE);
+            txtEmail.requestFocusInWindow();
+            return false;
+        }
+        if (!password.isEmpty()) {
+            String errPass = Validator.password(password);
+            if (!errPass.isEmpty()) {
+                JOptionPane.showMessageDialog(frame, "Password: " + errPass,
+                        "Peringatan", JOptionPane.WARNING_MESSAGE);
+                txtPassword.requestFocusInWindow();
+                return false;
+            }
+        }
+
         return true;
     }
 
@@ -389,6 +406,18 @@ public class TambahLapak {
         btnKeTambah.setBounds(650, 22, 150, 35);
         btnKeTambah.addActionListener(e -> bukaTabTambah());
         panel.add(btnKeTambah);
+
+        JButton btnKeluar = new JButton("Keluar");
+        btnKeluar.setBounds(520, 22, 120, 35);
+        btnKeluar.addActionListener(e -> {
+            int ok = JOptionPane.showConfirmDialog(frame, "Keluar dari akun admin?",
+                    "Keluar", JOptionPane.YES_NO_OPTION);
+            if (ok == JOptionPane.YES_OPTION) {
+                Main.bukaLogin();
+                frame.dispose();
+            }
+        });
+        panel.add(btnKeluar);
 
         JLabel lblCari = new JLabel("Cari:");
         lblCari.setBounds(30, 82, 45, 28);
@@ -641,13 +670,9 @@ public class TambahLapak {
     // =====================================================================
     //  MAIN
     // =====================================================================
-    public static void main(String[] args) {
-        try {
-            UIManager.setLookAndFeel(UIManager.getCrossPlatformLookAndFeelClassName());
-        } catch (Exception ignored) {}
-
+    public static void tampil(Akun admin) {
         SwingUtilities.invokeLater(() -> {
-            frame = new JFrame("Manajemen Lapak - B-Order");
+            frame = new JFrame("Manajemen Lapak - B-Order (Admin: " + admin.username + ")");
             frame.setSize(850, 760);
             frame.setLocationRelativeTo(null);
             frame.setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
