@@ -22,8 +22,9 @@ import javax.swing.border.TitledBorder;
 import javax.swing.table.DefaultTableModel;
 
 /**
- * Form Daftar Pesanan. Hanya menampilkan pesanan milik lapak yang aktif (lihat Sesi),
- * jadi tidak ada pilihan/kolom lapak. Nilai enum status dibaca dari database.
+ * Form Daftar Pesanan: hanya pesanan yang MASIH BERJALAN (menunggu, diproses, siap).
+ * Pesanan yang sudah selesai atau dibatalkan pindah ke form Riwayat (RiwayatForm).
+ * Hanya menampilkan pesanan milik lapak yang aktif (lihat Sesi), jadi tidak ada pilihan/kolom lapak.
  */
 public class PesananForm {
     /** Urutan status sesuai enum status_pesanan di database (diisi di muatDaftarStatus). */
@@ -157,7 +158,8 @@ public class PesananForm {
         memuat = true;
         try (Connection c = Db.conn();
              PreparedStatement ps = c.prepareStatement(
-                 "SELECT unnest(enum_range(NULL::status_pesanan))::text");
+                 "SELECT e::text FROM unnest(enum_range(NULL::status_pesanan)) AS e "
+                 + "WHERE e::text IN ('menunggu', 'diproses', 'siap')");
              ResultSet rs = ps.executeQuery()) {
             cmbStatus.removeAllItems();
             cmbStatus.addItem("Semua");
@@ -191,7 +193,8 @@ public class PesananForm {
                  + "FROM pesanan o "
                  + "LEFT JOIN pengguna u ON u.id_pengguna = o.id_pengguna "
                  + "LEFT JOIN pembayaran b ON b.id_pesanan = o.id_pesanan "
-                 + "WHERE o.id_pedagang = ? AND (?::text = 'Semua' OR o.status_pesanan::text = ?) "
+                 + "WHERE o.id_pedagang = ? AND o.status_pesanan::text IN ('menunggu', 'diproses', 'siap') "
+                 + "  AND (?::text = 'Semua' OR o.status_pesanan::text = ?) "
                  + "ORDER BY o.tgl_pesanan DESC, o.id_pesanan DESC")) {
             ps.setInt(1, Sesi.idPedagang());
             ps.setString(2, filter);
@@ -352,6 +355,9 @@ public class PesananForm {
             if (ps.executeUpdate() == 0) {
                 JOptionPane.showMessageDialog(frame,
                     "Status pesanan sudah berubah di tempat lain. Data dimuat ulang.");
+            } else if (baru.equals("selesai") || baru.equals("dibatalkan")) {
+                JOptionPane.showMessageDialog(frame,
+                    "Pesanan " + terpilih.kode + " " + baru + " dan dipindahkan ke Riwayat.");
             }
         } catch (SQLException ex) {
             tampilError(ex);

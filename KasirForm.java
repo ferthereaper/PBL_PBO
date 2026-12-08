@@ -561,7 +561,7 @@ public class KasirForm {
     }
 
     private static String rupiah(long n) {
-        return NumberFormat.getIntegerInstance(new Locale("id", "ID")).format(n);
+        return NumberFormat.getIntegerInstance(Locale.of("id", "ID")).format(n);
     }
 
     private void tampilError(SQLException ex) {
