@@ -2,55 +2,60 @@ package id.ac.polinema;
 
 import java.awt.Color;
 import java.awt.Font;
+import java.awt.Image;
 import java.awt.Toolkit;
 import java.awt.event.FocusAdapter;
 import java.awt.event.FocusEvent;
-import java.awt.Image;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
 import java.io.File;
 import java.io.IOException;
 import java.math.BigDecimal;
-import java.sql.*;
+import java.sql.SQLException;
+import java.sql.Types;
 import java.util.Locale;
 import javax.imageio.ImageIO;
-import javax.swing.*;
-import javax.swing.filechooser.FileNameExtensionFilter;
+import javax.swing.BorderFactory;
+import javax.swing.ImageIcon;
+import javax.swing.JButton;
+import javax.swing.JComboBox;
+import javax.swing.JFileChooser;
+import javax.swing.JFrame;
+import javax.swing.JLabel;
+import javax.swing.JOptionPane;
+import javax.swing.JScrollPane;
+import javax.swing.JTable;
+import javax.swing.JTextField;
+import javax.swing.SwingConstants;
 import javax.swing.border.Border;
+import javax.swing.filechooser.FileNameExtensionFilter;
 import javax.swing.table.DefaultTableModel;
 import javax.swing.text.AbstractDocument;
 import javax.swing.text.AttributeSet;
 import javax.swing.text.BadLocationException;
 import javax.swing.text.DocumentFilter;
 
+/**
+ * Form Kelola Menu: hanya mengelola menu milik lapak yang sedang aktif di Sesi.
+ * Tidak ada pilihan/kolom lapak agar satu lapak tidak bisa mengakses menu lapak lain.
+ */
 public class MenuForm {
     private static final long MAKS_UKURAN_GAMBAR = 2L * 1024 * 1024; // 2 MB
-
 
     private JFrame frame;
     private JTextField txtNama, txtHarga, txtStok;
     private JComboBox<String> cmbKategori;
-    private JComboBox<Lapak> cmbLapak;
     private JButton btnPilihFoto, btnHapusFoto;
     private JLabel lblNamaFile, lblPreview, lblFotoTabel;
     private JButton btnTambah, btnSimpan, btnHapus, btnEdit, btnBatal;
     private DefaultTableModel model;
     private JTable tabel;
-    private boolean gagalKoneksi = false;
     private int idDipilih = -1; // id_menu yang sedang diedit
 
     // keadaan foto pada form
     private byte[] gambarBytes = null;
     private String gambarMime = null;
     private boolean gambarBerubah = false; // true jika user memilih/menghapus foto
-
-    /** Item combo lapak: tampil nama_tenant, nilainya id_pedagang. */
-    private static class Lapak {
-        final int id;
-        final String nama;
-        Lapak(int id, String nama) { this.id = id; this.nama = nama; }
-        @Override public String toString() { return nama; }
-    }
 
     // ---------- tampilan ----------
 
@@ -59,8 +64,8 @@ public class MenuForm {
     }
 
     public void tampil() {
-        frame = new JFrame("Brawijaya Street Food - Kelola Menu");
-        frame.setSize(640, 670);
+        frame = new JFrame("Brawijaya Street Food - Kelola Menu  [" + Sesi.namaLapak() + "]");
+        frame.setSize(640, 640);
         frame.setLocationRelativeTo(null);
         frame.setDefaultCloseOperation(JFrame.DISPOSE_ON_CLOSE);
         frame.setLayout(null);
@@ -69,8 +74,7 @@ public class MenuForm {
         tambahLabel("Kategori", 30, 60);
         tambahLabel("Harga (Rp)", 30, 95);
         tambahLabel("Stok", 30, 130);
-        tambahLabel("Lapak", 30, 165);
-        tambahLabel("Foto Menu", 30, 200);
+        tambahLabel("Foto Menu", 30, 170);
 
         txtNama = new JTextField();
         txtNama.setBounds(140, 25, 450, 25);
@@ -94,40 +98,35 @@ public class MenuForm {
         pasangValidasi(txtHarga, lblErrHarga, "Harga", false); // harga tidak boleh nol
         pasangValidasi(txtStok, lblErrStok, "Stok", true);     // stok boleh nol (habis)
 
-        // Lapak -> disimpan ke kolom id_pedagang
-        cmbLapak = new JComboBox<>();
-        cmbLapak.setBounds(140, 165, 450, 25);
-        frame.add(cmbLapak);
-
         // Foto Menu -> disimpan ke kolom gambar (isi file) dan gambar_mime (jenis file)
         btnPilihFoto = new JButton("Pilih Foto");
-        btnPilihFoto.setBounds(140, 200, 110, 25);
+        btnPilihFoto.setBounds(140, 170, 110, 25);
         frame.add(btnPilihFoto);
 
         btnHapusFoto = new JButton("Hapus Foto");
-        btnHapusFoto.setBounds(260, 200, 110, 25);
+        btnHapusFoto.setBounds(260, 170, 110, 25);
         frame.add(btnHapusFoto);
 
         lblNamaFile = new JLabel();
-        lblNamaFile.setBounds(140, 232, 340, 25);
+        lblNamaFile.setBounds(140, 202, 340, 25);
         frame.add(lblNamaFile);
 
         JLabel lblHint = new JLabel("JPG, PNG, atau WebP, maks. 2 MB (opsional)");
         lblHint.setForeground(Color.GRAY);
-        lblHint.setBounds(140, 255, 340, 25);
+        lblHint.setBounds(140, 225, 340, 25);
         frame.add(lblHint);
 
         lblPreview = new JLabel("", SwingConstants.CENTER);
-        lblPreview.setBounds(500, 195, 90, 90);
+        lblPreview.setBounds(500, 165, 90, 90);
         lblPreview.setBorder(BorderFactory.createLineBorder(Color.GRAY));
         frame.add(lblPreview);
 
         btnTambah = new JButton("Tambah Menu");
         btnSimpan = new JButton("Simpan Perubahan");
         btnHapus = new JButton("Hapus Menu");
-        btnTambah.setBounds(30, 305, 150, 30);
-        btnSimpan.setBounds(190, 305, 150, 30);
-        btnHapus.setBounds(350, 305, 130, 30);
+        btnTambah.setBounds(30, 275, 150, 30);
+        btnSimpan.setBounds(190, 275, 150, 30);
+        btnHapus.setBounds(350, 275, 130, 30);
         btnSimpan.setEnabled(false);
         btnHapus.setEnabled(false);
         frame.add(btnTambah);
@@ -135,11 +134,11 @@ public class MenuForm {
         frame.add(btnHapus);
 
         btnBatal = new JButton("Batal");
-        btnBatal.setBounds(490, 305, 100, 30);
+        btnBatal.setBounds(490, 275, 100, 30);
         btnBatal.setEnabled(false);
         frame.add(btnBatal);
 
-        String[] kolom = {"ID", "Nama Menu", "Kategori", "Lapak", "Harga", "Stok", "Foto"};
+        String[] kolom = {"ID", "Nama Menu", "Kategori", "Harga", "Stok", "Foto"};
         model = new DefaultTableModel(kolom, 0) {
             @Override
             public boolean isCellEditable(int row, int column) {
@@ -148,23 +147,23 @@ public class MenuForm {
         };
         tabel = new JTable(model);
         tabel.getColumnModel().getColumn(0).setMaxWidth(50);
-        tabel.getColumnModel().getColumn(6).setMaxWidth(50);
+        tabel.getColumnModel().getColumn(5).setMaxWidth(50);
         JScrollPane sp = new JScrollPane(tabel);
-        sp.setBounds(30, 355, 470, 255);
+        sp.setBounds(30, 325, 470, 260);
         frame.add(sp);
 
         btnEdit = new JButton("Edit");
-        btnEdit.setBounds(510, 355, 80, 30);
+        btnEdit.setBounds(510, 325, 80, 30);
         frame.add(btnEdit);
 
         // Preview foto otomatis untuk baris yang dipilih di tabel (terpisah dari preview form)
         lblFotoTabel = new JLabel("", SwingConstants.CENTER);
-        lblFotoTabel.setBounds(510, 400, 80, 80);
+        lblFotoTabel.setBounds(510, 370, 80, 80);
         lblFotoTabel.setBorder(BorderFactory.createLineBorder(Color.GRAY));
         frame.add(lblFotoTabel);
         JLabel lblCatatanFoto = new JLabel("Foto menu", SwingConstants.CENTER);
         lblCatatanFoto.setForeground(Color.GRAY);
-        lblCatatanFoto.setBounds(510, 482, 80, 20);
+        lblCatatanFoto.setBounds(510, 452, 80, 20);
         frame.add(lblCatatanFoto);
         tabel.getSelectionModel().addListSelectionListener(e -> {
             if (!e.getValueIsAdjusting()) tampilFotoBarisTerpilih();
@@ -179,7 +178,7 @@ public class MenuForm {
             tampilkanGambar();
         });
 
-        // TAMBAH
+        // TAMBAH (otomatis memakai id_pedagang dari Sesi)
         btnTambah.addActionListener(e -> {
             Input in = ambilInput();
             if (in == null) return;
@@ -187,7 +186,7 @@ public class MenuForm {
                  var ps = c.prepareStatement(
                      "INSERT INTO menu(id_pedagang, nama_menu, kategori, harga, stok, gambar, gambar_mime) "
                      + "VALUES(?,?,?,?,?,?,?)")) {
-                ps.setInt(1, in.idPedagang);
+                ps.setInt(1, Sesi.idPedagang());
                 ps.setString(2, in.nama);
                 ps.setString(3, in.kategori);
                 ps.setBigDecimal(4, BigDecimal.valueOf(in.harga));
@@ -207,7 +206,7 @@ public class MenuForm {
             }
         });
 
-        // EDIT: isi form dari data lengkap di database (termasuk lapak dan foto)
+        // EDIT: isi form dari data milik lapak aktif di database
         btnEdit.addActionListener(e -> {
             int row = tabel.getSelectedRow();
             if (row < 0) {
@@ -217,9 +216,10 @@ public class MenuForm {
             int id = Integer.parseInt(model.getValueAt(row, 0).toString());
             try (var c = Db.conn();
                  var ps = c.prepareStatement(
-                     "SELECT id_pedagang, nama_menu, kategori, harga, stok, gambar, gambar_mime "
-                     + "FROM menu WHERE id_menu=?")) {
+                     "SELECT nama_menu, kategori, harga, stok, gambar, gambar_mime "
+                     + "FROM menu WHERE id_menu=? AND id_pedagang=?")) {
                 ps.setInt(1, id);
+                ps.setInt(2, Sesi.idPedagang());
                 try (var rs = ps.executeQuery()) {
                     if (!rs.next()) {
                         JOptionPane.showMessageDialog(frame, "Menu tidak ditemukan (mungkin sudah dihapus).");
@@ -231,7 +231,6 @@ public class MenuForm {
                     cmbKategori.setSelectedItem(rs.getString("kategori"));
                     txtHarga.setText(String.valueOf(rs.getBigDecimal("harga").longValue()));
                     txtStok.setText(String.valueOf(rs.getInt("stok")));
-                    pilihLapak(rs.getInt("id_pedagang"));
                     gambarBytes = rs.getBytes("gambar");
                     gambarMime = rs.getString("gambar_mime");
                     gambarBerubah = false;
@@ -247,17 +246,16 @@ public class MenuForm {
             btnBatal.setEnabled(true);
         });
 
-        // SIMPAN PERUBAHAN: foto hanya ditimpa jika user memilih/menghapus foto
+        // SIMPAN PERUBAHAN: dibatasi id_pedagang milik sesi; foto hanya ditimpa jika berubah
         btnSimpan.addActionListener(e -> {
             Input in = ambilInput();
             if (in == null) return;
-            String sql = "UPDATE menu SET id_pedagang=?, nama_menu=?, kategori=?, harga=?, stok=?"
+            String sql = "UPDATE menu SET nama_menu=?, kategori=?, harga=?, stok=?"
                 + (gambarBerubah ? ", gambar=?, gambar_mime=?" : "")
-                + " WHERE id_menu=?";
+                + " WHERE id_menu=? AND id_pedagang=?";
             try (var c = Db.conn();
                  var ps = c.prepareStatement(sql)) {
                 int i = 1;
-                ps.setInt(i++, in.idPedagang);
                 ps.setString(i++, in.nama);
                 ps.setString(i++, in.kategori);
                 ps.setBigDecimal(i++, BigDecimal.valueOf(in.harga));
@@ -271,7 +269,8 @@ public class MenuForm {
                         ps.setNull(i++, Types.VARCHAR);
                     }
                 }
-                ps.setInt(i, idDipilih);
+                ps.setInt(i++, idDipilih);
+                ps.setInt(i, Sesi.idPedagang());
                 ps.executeUpdate();
                 loadData();
                 resetForm();
@@ -287,8 +286,9 @@ public class MenuForm {
             if (pilihan != JOptionPane.YES_OPTION) return;
 
             try (var c = Db.conn();
-                 var ps = c.prepareStatement("DELETE FROM menu WHERE id_menu=?")) {
+                 var ps = c.prepareStatement("DELETE FROM menu WHERE id_menu=? AND id_pedagang=?")) {
                 ps.setInt(1, idDipilih);
+                ps.setInt(2, Sesi.idPedagang());
                 ps.executeUpdate();
                 loadData();
                 resetForm();
@@ -304,18 +304,9 @@ public class MenuForm {
 
         btnBatal.addActionListener(e -> resetForm());
 
-        loadLapak();
         loadData();
         resetForm();
         frame.setVisible(true);
-
-        frame.setTitle("Brawijaya Street Food - Kelola Menu  [" + Db.namaDb() + "]");
-        if (cmbLapak.getItemCount() == 0 && !gagalKoneksi) {
-            JOptionPane.showMessageDialog(frame,
-                "Tabel pedagang kosong di database ini.\n\n"
-                + "Database : " + Db.url() + "\nUser     : " + Db.user() + "\n" + Db.sumber()
-                + "\n\nPastikan database di atas benar, lalu isi tabel pedagang.");
-        }
     }
 
     // ---------- foto ----------
@@ -406,8 +397,9 @@ public class MenuForm {
         if (row < 0) return;
         int id = Integer.parseInt(model.getValueAt(row, 0).toString());
         try (var c = Db.conn();
-             var ps = c.prepareStatement("SELECT gambar FROM menu WHERE id_menu=?")) {
+             var ps = c.prepareStatement("SELECT gambar FROM menu WHERE id_menu=? AND id_pedagang=?")) {
             ps.setInt(1, id);
+            ps.setInt(2, Sesi.idPedagang());
             try (var rs = ps.executeQuery()) {
                 byte[] data = rs.next() ? rs.getBytes("gambar") : null;
                 if (data == null) {
@@ -534,18 +526,9 @@ public class MenuForm {
         frame.add(l);
     }
 
-    private void pilihLapak(int idPedagang) {
-        for (int i = 0; i < cmbLapak.getItemCount(); i++) {
-            if (cmbLapak.getItemAt(i).id == idPedagang) {
-                cmbLapak.setSelectedIndex(i);
-                return;
-            }
-        }
-    }
-
     private static class Input {
         String nama, kategori;
-        int idPedagang, stok;
+        int stok;
         long harga;
     }
 
@@ -554,14 +537,9 @@ public class MenuForm {
         String kategori = (String) cmbKategori.getSelectedItem();
         String hargaStr = txtHarga.getText().trim();
         String stokStr = txtStok.getText().trim();
-        Lapak lapak = (Lapak) cmbLapak.getSelectedItem();
 
         if (nama.isEmpty() || hargaStr.isEmpty() || stokStr.isEmpty()) {
             JOptionPane.showMessageDialog(frame, "Nama, harga, dan stok harus diisi!");
-            return null;
-        }
-        if (lapak == null) {
-            JOptionPane.showMessageDialog(frame, "Pilih lapak dulu!");
             return null;
         }
         if (nama.length() > 100) {
@@ -582,41 +560,25 @@ public class MenuForm {
         in.kategori = kategori;
         in.harga = harga;
         in.stok = Integer.parseInt(stokStr);
-        in.idPedagang = lapak.id;
         return in;
-    }
-
-    private void loadLapak() {
-        cmbLapak.removeAllItems();
-        try (var c = Db.conn();
-             var ps = c.prepareStatement("SELECT id_pedagang, nama_tenant FROM pedagang ORDER BY nama_tenant");
-             var rs = ps.executeQuery()) {
-            while (rs.next()) {
-                cmbLapak.addItem(new Lapak(rs.getInt("id_pedagang"), rs.getString("nama_tenant")));
-            }
-        } catch (SQLException ex) {
-            gagalKoneksi = true;
-            JOptionPane.showMessageDialog(frame,
-                "Gagal membaca daftar lapak: " + ex.getMessage()
-                + "\n\nDatabase : " + Db.url() + "\nUser     : " + Db.user() + "\n" + Db.sumber(),
-                "Error", JOptionPane.ERROR_MESSAGE);
-        }
     }
 
     private void loadData() {
         model.setRowCount(0);
         try (var c = Db.conn();
              var ps = c.prepareStatement(
-                 "SELECT m.id_menu, m.nama_menu, m.kategori, p.nama_tenant, m.harga, m.stok, "
-                 + "(m.gambar IS NOT NULL) AS ada_foto "
-                 + "FROM menu m JOIN pedagang p ON p.id_pedagang = m.id_pedagang "
-                 + "ORDER BY m.nama_menu");
-             var rs = ps.executeQuery()) {
-            while (rs.next()) {
-                model.addRow(new Object[]{rs.getInt("id_menu"), rs.getString("nama_menu"),
-                    rs.getString("kategori"), rs.getString("nama_tenant"),
-                    rs.getBigDecimal("harga").longValue(), rs.getInt("stok"),
-                    rs.getBoolean("ada_foto") ? "Ada" : "-"});
+                 "SELECT id_menu, nama_menu, kategori, harga, stok, "
+                 + "(gambar IS NOT NULL) AS ada_foto "
+                 + "FROM menu "
+                 + "WHERE id_pedagang = ? "
+                 + "ORDER BY nama_menu")) {
+            ps.setInt(1, Sesi.idPedagang());
+            try (var rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    model.addRow(new Object[]{rs.getInt("id_menu"), rs.getString("nama_menu"),
+                        rs.getString("kategori"), rs.getBigDecimal("harga").longValue(),
+                        rs.getInt("stok"), rs.getBoolean("ada_foto") ? "Ada" : "-"});
+                }
             }
         } catch (SQLException ex) {
             tampilError(ex);
@@ -629,8 +591,6 @@ public class MenuForm {
         txtHarga.setText("");
         txtStok.setText("");
         cmbKategori.setSelectedIndex(0);
-        if (Sesi.sudahMasuk()) pilihLapak(Sesi.idPedagang());
-        else if (cmbLapak.getItemCount() > 0) cmbLapak.setSelectedIndex(0);
         gambarBytes = null;
         gambarMime = null;
         gambarBerubah = false;
