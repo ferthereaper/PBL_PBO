@@ -64,7 +64,8 @@ public class MenuForm {
     }
 
     public void tampil() {
-        frame = new JFrame("Brawijaya Street Food - Kelola Menu  [" + Sesi.namaLapak() + "]");
+        frame = new JFrame("Brawijaya Street Food - Kelola Menu  ["
+            + (Sesi.sudahMasuk() ? Sesi.namaLapak() : Db.namaDb()) + "]");
         frame.setSize(640, 640);
         frame.setLocationRelativeTo(null);
         frame.setDefaultCloseOperation(JFrame.DISPOSE_ON_CLOSE);
@@ -138,7 +139,7 @@ public class MenuForm {
         btnBatal.setEnabled(false);
         frame.add(btnBatal);
 
-        String[] kolom = {"ID", "Nama Menu", "Kategori", "Harga", "Stok", "Foto"};
+        String[] kolom = {"ID", "Nama Menu", "Kategori", "Lapak", "Harga", "Stok", "Foto"};
         model = new DefaultTableModel(kolom, 0) {
             @Override
             public boolean isCellEditable(int row, int column) {
@@ -147,7 +148,7 @@ public class MenuForm {
         };
         tabel = new JTable(model);
         tabel.getColumnModel().getColumn(0).setMaxWidth(50);
-        tabel.getColumnModel().getColumn(5).setMaxWidth(50);
+        tabel.getColumnModel().getColumn(6).setMaxWidth(50);
         JScrollPane sp = new JScrollPane(tabel);
         sp.setBounds(30, 325, 470, 260);
         frame.add(sp);
@@ -219,7 +220,9 @@ public class MenuForm {
                      "SELECT id_pedagang, nama_menu, kategori, harga, stok, gambar, gambar_mime "
                      + "FROM menu WHERE id_menu=?" + hanyaLapakSaya())) {
                 ps.setInt(1, id);
-                ps.setInt(2, Sesi.idPedagang());
+                if (Sesi.sudahMasuk()) {
+                    ps.setInt(2, Sesi.idPedagang());
+                }
                 try (var rs = ps.executeQuery()) {
                     if (!rs.next()) {
                         JOptionPane.showMessageDialog(frame, "Menu tidak ditemukan (mungkin sudah dihapus).");
@@ -270,7 +273,9 @@ public class MenuForm {
                     }
                 }
                 ps.setInt(i++, idDipilih);
-                ps.setInt(i, Sesi.idPedagang());
+                if (Sesi.sudahMasuk()) {
+                    ps.setInt(i, Sesi.idPedagang());
+                }
                 ps.executeUpdate();
                 loadData();
                 resetForm();
@@ -288,7 +293,9 @@ public class MenuForm {
             try (var c = Db.conn();
                  var ps = c.prepareStatement("DELETE FROM menu WHERE id_menu=?" + hanyaLapakSaya())) {
                 ps.setInt(1, idDipilih);
-                ps.setInt(2, Sesi.idPedagang());
+                if (Sesi.sudahMasuk()) {
+                    ps.setInt(2, Sesi.idPedagang());
+                }
                 ps.executeUpdate();
                 loadData();
                 resetForm();
@@ -307,16 +314,6 @@ public class MenuForm {
         loadData();
         resetForm();
         frame.setVisible(true);
-
-        frame.setTitle("Brawijaya Street Food - Kelola Menu  ["
-            + (Sesi.sudahMasuk() ? Sesi.namaLapak() : Db.namaDb()) + "]");
-        cmbLapak.setEnabled(!Sesi.sudahMasuk()); // penjual hanya mengelola lapaknya sendiri
-        if (cmbLapak.getItemCount() == 0 && !gagalKoneksi) {
-            JOptionPane.showMessageDialog(frame,
-                "Tabel pedagang kosong di database ini.\n\n"
-                + "Database : " + Db.url() + "\nUser     : " + Db.user() + "\n" + Db.sumber()
-                + "\n\nPastikan database di atas benar, lalu isi tabel pedagang.");
-        }
     }
 
     // ---------- foto ----------
@@ -538,16 +535,7 @@ public class MenuForm {
 
     /** Jika sudah login sebagai penjual, semua perintah menu dibatasi ke lapaknya sendiri. */
     private String hanyaLapakSaya() {
-        return Sesi.sudahMasuk() ? " AND id_pedagang = " + Sesi.idPedagang() : "";
-    }
-
-    private void pilihLapak(int idPedagang) {
-        for (int i = 0; i < cmbLapak.getItemCount(); i++) {
-            if (cmbLapak.getItemAt(i).id == idPedagang) {
-                cmbLapak.setSelectedIndex(i);
-                return;
-            }
-        }
+        return Sesi.sudahMasuk() ? " AND id_pedagang = ?" : "";
     }
 
     private static class Input {
@@ -587,40 +575,25 @@ public class MenuForm {
         return in;
     }
 
-    private void loadLapak() {
-        cmbLapak.removeAllItems();
-        try (var c = Db.conn();
-             var ps = c.prepareStatement("SELECT id_pedagang, nama_tenant FROM pedagang "
-                 + (Sesi.sudahMasuk() ? "WHERE id_pedagang = " + Sesi.idPedagang() + " " : "")
-                 + "ORDER BY nama_tenant");
-             var rs = ps.executeQuery()) {
-            while (rs.next()) {
-                cmbLapak.addItem(new Lapak(rs.getInt("id_pedagang"), rs.getString("nama_tenant")));
-            }
-        } catch (SQLException ex) {
-            gagalKoneksi = true;
-            JOptionPane.showMessageDialog(frame,
-                "Gagal membaca daftar lapak: " + ex.getMessage()
-                + "\n\nDatabase : " + Db.url() + "\nUser     : " + Db.user() + "\n" + Db.sumber(),
-                "Error", JOptionPane.ERROR_MESSAGE);
-        }
-    }
-
     private void loadData() {
         model.setRowCount(0);
+        String sql = "SELECT m.id_menu, m.nama_menu, m.kategori, p.nama_tenant, m.harga, m.stok, "
+            + "(m.gambar IS NOT NULL) AS ada_foto "
+            + "FROM menu m JOIN pedagang p ON p.id_pedagang = m.id_pedagang "
+            + (Sesi.sudahMasuk() ? "WHERE m.id_pedagang = ? " : "")
+            + "ORDER BY m.nama_menu";
         try (var c = Db.conn();
-             var ps = c.prepareStatement(
-                 "SELECT m.id_menu, m.nama_menu, m.kategori, p.nama_tenant, m.harga, m.stok, "
-                 + "(m.gambar IS NOT NULL) AS ada_foto "
-                 + "FROM menu m JOIN pedagang p ON p.id_pedagang = m.id_pedagang "
-                 + (Sesi.sudahMasuk() ? "WHERE m.id_pedagang = " + Sesi.idPedagang() + " " : "")
-                 + "ORDER BY m.nama_menu");
-             var rs = ps.executeQuery()) {
-            while (rs.next()) {
-                model.addRow(new Object[]{rs.getInt("id_menu"), rs.getString("nama_menu"),
-                    rs.getString("kategori"), rs.getString("nama_tenant"),
-                    rs.getBigDecimal("harga").longValue(), rs.getInt("stok"),
-                    rs.getBoolean("ada_foto") ? "Ada" : "-"});
+             var ps = c.prepareStatement(sql)) {
+            if (Sesi.sudahMasuk()) {
+                ps.setInt(1, Sesi.idPedagang());
+            }
+            try (var rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    model.addRow(new Object[]{rs.getInt("id_menu"), rs.getString("nama_menu"),
+                        rs.getString("kategori"), rs.getString("nama_tenant"),
+                        rs.getBigDecimal("harga").longValue(), rs.getInt("stok"),
+                        rs.getBoolean("ada_foto") ? "Ada" : "-"});
+                }
             }
         } catch (SQLException ex) {
             tampilError(ex);
