@@ -19,7 +19,7 @@ public class Main {
 
     /** akun == null berarti masuk sebagai tamu (guest). */
     public static void bukaPembeli(Akun akun) {
-        new BrawijayaPembeli(akun).setVisible(true);
+        new PembeliFrame(akun).setVisible(true);
     }
 
     /** Dipanggil setelah Sesi.masuk(idLapak, namaLapak). */

@@ -621,4 +621,4 @@ public class MenuForm {
         JOptionPane.showMessageDialog(frame, "Error database: " + ex.getMessage(),
             "Error", JOptionPane.ERROR_MESSAGE);
     }
-}
+}

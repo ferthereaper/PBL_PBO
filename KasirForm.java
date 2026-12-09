@@ -569,4 +569,4 @@ public class KasirForm {
             "Error database: " + ex.getMessage() + "\n\nDatabase : " + Db.url(),
             "Error", JOptionPane.ERROR_MESSAGE);
     }
-}
+}

@@ -212,4 +212,4 @@ public class RiwayatForm {
         JOptionPane.showMessageDialog(frame, "Gagal mengakses database:\n" + ex.getMessage(),
             "Error", JOptionPane.ERROR_MESSAGE);
     }
-}
+}

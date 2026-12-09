@@ -109,4 +109,4 @@ public class PenjualFrame extends JFrame {
         Main.bukaLogin();
         dispose();
     }
-}
+}
