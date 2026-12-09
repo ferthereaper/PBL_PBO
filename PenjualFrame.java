@@ -13,9 +13,10 @@ public class PenjualFrame extends JFrame {
     private PesananForm pesananForm;
     private KasirForm kasirForm;
     private PendapatanForm pendapatanForm;
+    private RiwayatForm riwayatForm;
 
     public PenjualFrame(Akun akun) {
-        setSize(400, 430);
+        setSize(400, 470);
         setTitle("Brawijaya Street Food - Penjual");
         setLocationRelativeTo(null);
         setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
@@ -53,8 +54,13 @@ public class PenjualFrame extends JFrame {
         btnPendapatan.addActionListener(e -> bukaPendapatan());
         add(btnPendapatan);
 
+        JButton btnRiwayat = new JButton("Riwayat");
+        btnRiwayat.setBounds(40, 315, 300, 35);
+        btnRiwayat.addActionListener(e -> bukaRiwayat());
+        add(btnRiwayat);
+
         JButton btnKeluar = new JButton("Keluar");
-        btnKeluar.setBounds(40, 325, 300, 30);
+        btnKeluar.setBounds(40, 370, 300, 30);
         btnKeluar.addActionListener(e -> keluar());
         add(btnKeluar);
 
@@ -97,6 +103,15 @@ public class PenjualFrame extends JFrame {
         pendapatanForm.tampil();
     }
 
+    private void bukaRiwayat() {
+        if (riwayatForm != null && riwayatForm.frame() != null && riwayatForm.frame().isDisplayable()) {
+            riwayatForm.frame().toFront();
+            return;
+        }
+        riwayatForm = new RiwayatForm();
+        riwayatForm.tampil();
+    }
+
     private void keluar() {
         int ok = JOptionPane.showConfirmDialog(this, "Keluar dari akun penjual?",
                 "Keluar", JOptionPane.YES_NO_OPTION);
@@ -109,4 +124,4 @@ public class PenjualFrame extends JFrame {
         Main.bukaLogin();
         dispose();
     }
-}
+}
